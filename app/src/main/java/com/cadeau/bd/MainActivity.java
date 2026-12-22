@@ -7,6 +7,7 @@ import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.PointF;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.pdf.PdfRenderer;
@@ -44,6 +45,7 @@ public class MainActivity extends AppCompatActivity {
     private ZoomImageView imageView;
     private TextView pageInfo;
     private TextView bookTitleHeader;
+    private Button btnFitMode;
     private ListView listView;
     private ComicAdapter adapter;
 
@@ -52,6 +54,7 @@ public class MainActivity extends AppCompatActivity {
     private ParcelFileDescriptor fileDescriptor;
     private String currentAssetName = "";
     private int pageIndex = 0;
+    private boolean fitWidthMode = false;
 
     private SharedPreferences prefs;
     private final Map<String, Bitmap> thumbnailCache = new HashMap<>();
@@ -60,6 +63,7 @@ public class MainActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = getSharedPreferences("BD_Pitou_Prefs", MODE_PRIVATE);
+        fitWidthMode = prefs.getBoolean("fit_width_mode", false);
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.parseColor("#0F1115"));
@@ -103,6 +107,7 @@ public class MainActivity extends AppCompatActivity {
         readerLayout.setBackgroundColor(Color.BLACK);
 
         imageView = new ZoomImageView(this);
+        imageView.setFitWidthMode(fitWidthMode);
         imageView.setOnSwipeListener(new ZoomImageView.OnSwipeListener() {
             @Override public void onSwipeLeft() { showPage(pageIndex + 1); }
             @Override public void onSwipeRight() { showPage(pageIndex - 1); }
@@ -113,39 +118,84 @@ public class MainActivity extends AppCompatActivity {
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setPadding(24, 32, 32, 20);
-        topBar.setBackgroundColor(Color.parseColor("#99000000"));
+        topBar.setPadding(20, 28, 24, 20);
+        topBar.setBackgroundColor(Color.parseColor("#B3000000"));
 
         Button btnClose = new Button(this);
-        btnClose.setText("✕  Bibliothèque");
+        btnClose.setText("✕  Retour");
         btnClose.setTextColor(Color.WHITE);
         btnClose.setBackgroundColor(Color.TRANSPARENT);
         btnClose.setOnClickListener(v -> closePdf());
 
         bookTitleHeader = new TextView(this);
         bookTitleHeader.setTextColor(Color.parseColor("#E5E7EB"));
-        bookTitleHeader.setTextSize(15);
+        bookTitleHeader.setTextSize(14);
         bookTitleHeader.setTypeface(null, Typeface.BOLD);
-        bookTitleHeader.setPadding(20, 0, 0, 0);
+        bookTitleHeader.setPadding(16, 0, 16, 0);
+        bookTitleHeader.setSingleLine(true);
+        bookTitleHeader.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+
+        btnFitMode = new Button(this);
+        btnFitMode.setTextColor(Color.parseColor("#60A5FA"));
+        btnFitMode.setTextSize(13);
+        btnFitMode.setTypeface(null, Typeface.BOLD);
+        GradientDrawable modeBg = new GradientDrawable();
+        modeBg.setColor(Color.parseColor("#263042"));
+        modeBg.setCornerRadius(20f);
+        btnFitMode.setBackground(modeBg);
+        btnFitMode.setPadding(24, 8, 24, 8);
+        updateFitButtonLabel();
+
+        btnFitMode.setOnClickListener(v -> {
+            fitWidthMode = !fitWidthMode;
+            prefs.edit().putBoolean("fit_width_mode", fitWidthMode).apply();
+            updateFitButtonLabel();
+            imageView.setFitWidthMode(fitWidthMode);
+            imageView.resetZoom();
+        });
 
         topBar.addView(btnClose);
         topBar.addView(bookTitleHeader);
+        topBar.addView(btnFitMode);
         readerLayout.addView(topBar, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
 
-        // Indicateur discret de page en bas
+        // Barre du bas (Boutons Précédent / Compteur / Suivant)
+        LinearLayout bottomBar = new LinearLayout(this);
+        bottomBar.setOrientation(LinearLayout.HORIZONTAL);
+        bottomBar.setGravity(Gravity.CENTER);
+        bottomBar.setPadding(20, 8, 20, 8);
+        GradientDrawable pillBg = new GradientDrawable();
+        pillBg.setColor(Color.parseColor("#CC181B22"));
+        pillBg.setCornerRadius(50f);
+        bottomBar.setBackground(pillBg);
+
+        Button btnPrev = new Button(this);
+        btnPrev.setText("◀");
+        btnPrev.setTextColor(Color.WHITE);
+        btnPrev.setTextSize(16);
+        btnPrev.setBackgroundColor(Color.TRANSPARENT);
+        btnPrev.setOnClickListener(v -> showPage(pageIndex - 1));
+
         pageInfo = new TextView(this);
         pageInfo.setTextColor(Color.WHITE);
         pageInfo.setTextSize(14);
         pageInfo.setTypeface(null, Typeface.BOLD);
-        pageInfo.setPadding(36, 14, 36, 14);
-        GradientDrawable pillBg = new GradientDrawable();
-        pillBg.setColor(Color.parseColor("#B3181B22"));
-        pillBg.setCornerRadius(40f);
-        pageInfo.setBackground(pillBg);
+        pageInfo.setPadding(24, 0, 24, 0);
 
-        FrameLayout.LayoutParams pageInfoParams = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        pageInfoParams.bottomMargin = 32;
-        readerLayout.addView(pageInfo, pageInfoParams);
+        Button btnNext = new Button(this);
+        btnNext.setText("▶");
+        btnNext.setTextColor(Color.WHITE);
+        btnNext.setTextSize(16);
+        btnNext.setBackgroundColor(Color.TRANSPARENT);
+        btnNext.setOnClickListener(v -> showPage(pageIndex + 1));
+
+        bottomBar.addView(btnPrev);
+        bottomBar.addView(pageInfo);
+        bottomBar.addView(btnNext);
+
+        FrameLayout.LayoutParams bottomParams = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        bottomParams.bottomMargin = 28;
+        readerLayout.addView(bottomBar, bottomParams);
 
         root.addView(libraryLayout);
         root.addView(readerLayout);
@@ -178,11 +228,15 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
+    private void updateFitButtonLabel() {
+        btnFitMode.setText(fitWidthMode ? "↔ Largeur" : "⤢ Page");
+    }
+
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         if (readerLayout.getVisibility() == View.VISIBLE && pdfRenderer != null) {
-            imageView.post(() -> showPage(pageIndex));
+            imageView.post(() -> imageView.resetZoom());
         }
     }
 
@@ -202,54 +256,46 @@ public class MainActivity extends AppCompatActivity {
         private final List<String> files;
         ComicAdapter(List<String> files) { this.files = files; }
         @Override public int getCount() { return files.size(); }
-        @Override public Object getItem(int i) { return files.get(i); }
-        @Override public long getItemId(int i) { return i; }
-
-        @Override
-        public View getView(int position, View convertView, ViewGroup parent) {
-            String fileName = files.get(position);
-            String[] parsed = parseComicTitle(fileName);
-
-            LinearLayout card = new LinearLayout(MainActivity.this);
-            card.setOrientation(LinearLayout.HORIZONTAL);
-            card.setGravity(Gravity.CENTER_VERTICAL);
-            card.setPadding(24, 24, 28, 24);
-
-            GradientDrawable bg = new GradientDrawable();
-            bg.setColor(Color.parseColor("#1C2029"));
-            bg.setCornerRadius(28f);
-            card.setBackground(bg);
-
-            ImageView cover = new ImageView(MainActivity.this);
-            cover.setLayoutParams(new LinearLayout.LayoutParams(150, 205));
-            cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            cover.setBackgroundColor(Color.parseColor("#2A2F3D"));
-            loadCoverThumbnail(fileName, cover);
-
-            LinearLayout info = new LinearLayout(MainActivity.this);
-            info.setOrientation(LinearLayout.VERTICAL);
-            info.setPadding(32, 0, 16, 0);
-            info.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
-
-            TextView line1 = new TextView(MainActivity.this);
-            line1.setText(parsed[0]);
-            line1.setTextColor(Color.WHITE);
-            line1.setTextSize(17);
-            line1.setTypeface(null, Typeface.BOLD);
-            info.addView(line1);
-
-            if (!parsed[1].isEmpty()) {
-                TextView line2 = new TextView(MainActivity.this);
-                line2.setText(parsed[1]);
-                line2.setTextColor(Color.parseColor("#93C5FD"));
-                line2.setTextSize(15);
-                line2.setPadding(0, 8, 0, 0);
-                info.addView(line2);
-            }
-
-            int savedPage = prefs.getInt("page_" + fileName, 0);
-            int totalPages = prefs.getInt("total_" + fileName, 0);
-            if (savedPage > 0 && totalPages > 0) {
+@Override public Object getItem(int i) { return files.get(i); }
+@Override public long getItemId(int i) { return i; }
+@Override
+public View getView(int position, View convertView, ViewGroup parent) {
+String fileName = files.get(position);
+String[] parsed = parseComicTitle(fileName);
+LinearLayout card = new LinearLayout(MainActivity.this);
+card.setOrientation(LinearLayout.HORIZONTAL);
+card.setGravity(Gravity.CENTER_VERTICAL);
+card.setPadding(24, 24, 28, 24);
+GradientDrawable bg = new GradientDrawable();
+bg.setColor(Color.parseColor("#1C2029"));
+bg.setCornerRadius(28f);
+card.setBackground(bg);
+ImageView cover = new ImageView(MainActivity.this);
+cover.setLayoutParams(new LinearLayout.LayoutParams(150, 205));
+cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+cover.setBackgroundColor(Color.parseColor("#2A2F3D"));
+loadCoverThumbnail(fileName, cover);
+LinearLayout info = new LinearLayout(MainActivity.this);
+info.setOrientation(LinearLayout.VERTICAL);
+info.setPadding(32, 0, 16, 0);
+info.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+TextView line1 = new TextView(MainActivity.this);
+line1.setText(parsed[0]);
+line1.setTextColor(Color.WHITE);
+line1.setTextSize(17);
+line1.setTypeface(null, Typeface.BOLD);
+info.addView(line1);
+if (!parsed[1].isEmpty()) {
+TextView line2 = new TextView(MainActivity.this);
+line2.setText(parsed[1]);
+line2.setTextColor(Color.parseColor("#93C5FD"));
+line2.setTextSize(15);
+line2.setPadding(0, 8, 0, 0);
+info.addView(line2);
+}
+int savedPage = prefs.getInt("page_" + fileName, 0);
+int totalPages = prefs.getInt("total_" + fileName, 0);
+if (savedPage > 0 && totalPages > 0) {
 TextView progress = new TextView(MainActivity.this);
 if (savedPage >= totalPages - 1) {
 progress.setText("✓ Terminé");
@@ -358,28 +404,45 @@ void onSwipeLeft();
 void onSwipeRight();
 }
 private final Matrix matrix = new Matrix();
-private float currentScale = 1f;
+private float baseScale = 1f;
+private float currentZoom = 1f;
+private boolean fitWidthMode = false;
 private final ScaleGestureDetector scaleDetector;
 private final GestureDetector gestureDetector;
 private final PointF lastTouch = new PointF();
-private boolean isDragging = false;
+private int activePointerId = MotionEvent.INVALID_POINTER_ID;
+private boolean wasScaling = false;
 private OnSwipeListener swipeListener;
 public void setOnSwipeListener(OnSwipeListener listener) {
 this.swipeListener = listener;
+}
+public void setFitWidthMode(boolean fitWidth) {
+this.fitWidthMode = fitWidth;
 }
 public ZoomImageView(Context context) {
 super(context);
 setScaleType(ScaleType.MATRIX);
 scaleDetector = new ScaleGestureDetector(context, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
 @Override
+public boolean onScaleBegin(ScaleGestureDetector detector) {
+wasScaling = true;
+return true;
+}
+@Override
 public boolean onScale(ScaleGestureDetector detector) {
 float factor = detector.getScaleFactor();
-float nextScale = currentScale * factor;
-if (nextScale >= 1f && nextScale <= 5f) {
-currentScale = nextScale;
-matrix.postScale(factor, factor, detector.getFocusX(), detector.getFocusY());
-setImageMatrix(matrix);
+float nextZoom = currentZoom * factor;
+if (nextZoom < 1f) {
+factor = 1f / currentZoom;
+nextZoom = 1f;
+} else if (nextZoom > 5f) {
+factor = 5f / currentZoom;
+nextZoom = 5f;
 }
+currentZoom = nextZoom;
+matrix.postScale(factor, factor, detector.getFocusX(), detector.getFocusY());
+constrainTranslation();
+setImageMatrix(matrix);
 return true;
 }
 });
@@ -391,7 +454,7 @@ return true;
 }
 @Override
 public boolean onFling(MotionEvent e1, MotionEvent e2, float velocityX, float velocityY) {
-if (currentScale <= 1.05f && swipeListener != null && e1 != null && e2 != null) {
+if (!wasScaling && currentZoom <= 1.05f && swipeListener != null && e1 != null && e2 != null) {
 float diffX = e2.getX() - e1.getX();
 float diffY = e2.getY() - e1.getY();
 if (Math.abs(diffX) > Math.abs(diffY) && Math.abs(diffX) > 100 && Math.abs(velocityX) > 100) {
@@ -416,13 +479,44 @@ float dw = getDrawable().getIntrinsicWidth();
 float dh = getDrawable().getIntrinsicHeight();
 float vw = getWidth();
 float vh = getHeight();
-float scale = Math.min(vw / dw, vh / dh);
-float dx = (vw - dw * scale) / 2f;
-float dy = (vh - dh * scale) / 2f;
-matrix.postScale(scale, scale);
+if (fitWidthMode) {
+baseScale = vw / dw;
+matrix.postScale(baseScale, baseScale);
+float scaledH = dh * baseScale;
+float dy = scaledH < vh ? (vh - scaledH) / 2f : 0f;
+matrix.postTranslate(0f, dy);
+} else {
+baseScale = Math.min(vw / dw, vh / dh);
+float dx = (vw - dw * baseScale) / 2f;
+float dy = (vh - dh * baseScale) / 2f;
+matrix.postScale(baseScale, baseScale);
 matrix.postTranslate(dx, dy);
+}
 setImageMatrix(matrix);
-currentScale = 1f;
+currentZoom = 1f;
+}
+private void constrainTranslation() {
+if (getDrawable() == null) return;
+RectF rect = new RectF(0, 0, getDrawable().getIntrinsicWidth(), getDrawable().getIntrinsicHeight());
+matrix.mapRect(rect);
+float vw = getWidth();
+float vh = getHeight();
+float deltaX = 0f, deltaY = 0f;
+if (rect.width() <= vw) {
+deltaX = (vw - rect.width()) / 2f - rect.left;
+} else if (rect.left > 0) {
+deltaX = -rect.left;
+} else if (rect.right < vw) {
+deltaX = vw - rect.right;
+}
+if (rect.height() <= vh) {
+deltaY = (vh - rect.height()) / 2f - rect.top;
+} else if (rect.top > 0) {
+deltaY = -rect.top;
+} else if (rect.bottom < vh) {
+deltaY = vh - rect.bottom;
+}
+matrix.postTranslate(deltaX, deltaY);
 }
 @Override
 public boolean onTouchEvent(MotionEvent event) {
@@ -430,19 +524,38 @@ scaleDetector.onTouchEvent(event);
 gestureDetector.onTouchEvent(event);
 switch (event.getActionMasked()) {
 case MotionEvent.ACTION_DOWN:
+activePointerId = event.getPointerId(0);
 lastTouch.set(event.getX(), event.getY());
-isDragging = true;
+wasScaling = false;
+break;
+case MotionEvent.ACTION_POINTER_DOWN:
+wasScaling = true;
 break;
 case MotionEvent.ACTION_MOVE:
-if (isDragging && !scaleDetector.isInProgress() && currentScale > 1.05f) {
-matrix.postTranslate(event.getX() - lastTouch.x, event.getY() - lastTouch.y);
+if (!scaleDetector.isInProgress() && event.getPointerCount() == 1) {
+int pointerIndex = event.findPointerIndex(activePointerId);
+if (pointerIndex >= 0) {
+float x = event.getX(pointerIndex);
+float y = event.getY(pointerIndex);
+matrix.postTranslate(x - lastTouch.x, y - lastTouch.y);
+constrainTranslation();
 setImageMatrix(matrix);
-lastTouch.set(event.getX(), event.getY());
+lastTouch.set(x, y);
+}
+}
+break;
+case MotionEvent.ACTION_POINTER_UP:
+int pointerIndex = event.getActionIndex();
+int pointerId = event.getPointerId(pointerIndex);
+if (pointerId == activePointerId) {
+int newPointerIndex = pointerIndex == 0 ? 1 : 0;
+lastTouch.set(event.getX(newPointerIndex), event.getY(newPointerIndex));
+activePointerId = event.getPointerId(newPointerIndex);
 }
 break;
 case MotionEvent.ACTION_UP:
 case MotionEvent.ACTION_CANCEL:
-isDragging = false;
+activePointerId = MotionEvent.INVALID_POINTER_ID;
 break;
 }
 return true;
