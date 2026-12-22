@@ -1,6 +1,8 @@
 package com.cadeau.bd;
 
 import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Matrix;
@@ -10,7 +12,6 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.pdf.PdfRenderer;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
-import android.util.AttributeSet;
 import android.view.GestureDetector;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -34,6 +35,8 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class MainActivity extends AppCompatActivity {
     private LinearLayout libraryLayout;
@@ -41,15 +44,22 @@ public class MainActivity extends AppCompatActivity {
     private ZoomImageView imageView;
     private TextView pageInfo;
     private TextView bookTitleHeader;
+    private ListView listView;
+    private ComicAdapter adapter;
+
     private PdfRenderer pdfRenderer;
     private PdfRenderer.Page currentPage;
     private ParcelFileDescriptor fileDescriptor;
+    private String currentAssetName = "";
     private int pageIndex = 0;
+
+    private SharedPreferences prefs;
     private final Map<String, Bitmap> thumbnailCache = new HashMap<>();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        prefs = getSharedPreferences("BD_Pitou_Prefs", MODE_PRIVATE);
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.parseColor("#0F1115"));
@@ -70,36 +80,41 @@ public class MainActivity extends AppCompatActivity {
         appTitle.setTypeface(null, Typeface.BOLD);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("L'intégrale (15 tomes) • Cadeau personnalisé");
-        subtitle.setTextColor(Color.parseColor("#9CA3AF"));
-        subtitle.setTextSize(14);
-        subtitle.setPadding(0, 8, 0, 0);
+        subtitle.setText("L'intégrale (15 tomes) • Joyeux Noël Pitou");
+        subtitle.setTextColor(Color.parseColor("#60A5FA"));
+        subtitle.setTextSize(15);
+        subtitle.setTypeface(null, Typeface.BOLD);
+        subtitle.setPadding(0, 10, 0, 0);
 
         header.addView(appTitle);
         header.addView(subtitle);
         libraryLayout.addView(header);
 
-        ListView listView = new ListView(this);
+        listView = new ListView(this);
         listView.setDivider(null);
         listView.setDividerHeight(24);
         listView.setPadding(36, 32, 36, 48);
         listView.setClipToPadding(false);
         libraryLayout.addView(listView, new LinearLayout.LayoutParams(-1, -1));
 
-        // --- ÉCRAN 2 : LISEUSE ZOOMABLE ---
+        // --- ÉCRAN 2 : LISEUSE ---
         readerLayout = new FrameLayout(this);
         readerLayout.setVisibility(View.GONE);
         readerLayout.setBackgroundColor(Color.BLACK);
 
         imageView = new ZoomImageView(this);
+        imageView.setOnSwipeListener(new ZoomImageView.OnSwipeListener() {
+            @Override public void onSwipeLeft() { showPage(pageIndex + 1); }
+            @Override public void onSwipeRight() { showPage(pageIndex - 1); }
+        });
         readerLayout.addView(imageView, new FrameLayout.LayoutParams(-1, -1));
 
-        // Barre du haut (Titre + Fermer)
+        // Barre du haut
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setPadding(32, 36, 32, 24);
-        topBar.setBackgroundColor(Color.parseColor("#B3000000"));
+        topBar.setPadding(24, 32, 32, 20);
+        topBar.setBackgroundColor(Color.parseColor("#99000000"));
 
         Button btnClose = new Button(this);
         btnClose.setText("✕  Bibliothèque");
@@ -111,39 +126,26 @@ public class MainActivity extends AppCompatActivity {
         bookTitleHeader.setTextColor(Color.parseColor("#E5E7EB"));
         bookTitleHeader.setTextSize(15);
         bookTitleHeader.setTypeface(null, Typeface.BOLD);
-        bookTitleHeader.setPadding(24, 0, 0, 0);
+        bookTitleHeader.setPadding(20, 0, 0, 0);
 
         topBar.addView(btnClose);
         topBar.addView(bookTitleHeader);
         readerLayout.addView(topBar, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
 
-        // Barre du bas (Navigation pages)
-        LinearLayout bottomBar = new LinearLayout(this);
-        bottomBar.setOrientation(LinearLayout.HORIZONTAL);
-        bottomBar.setGravity(Gravity.CENTER);
-        bottomBar.setPadding(24, 20, 24, 28);
-        bottomBar.setBackgroundColor(Color.parseColor("#B3000000"));
-
-        Button btnPrev = new Button(this);
-        btnPrev.setText("◀  Précédent");
-        btnPrev.setTextColor(Color.WHITE);
-        btnPrev.setBackgroundColor(Color.TRANSPARENT);
-
+        // Indicateur discret de page en bas
         pageInfo = new TextView(this);
         pageInfo.setTextColor(Color.WHITE);
-        pageInfo.setTextSize(15);
+        pageInfo.setTextSize(14);
         pageInfo.setTypeface(null, Typeface.BOLD);
-        pageInfo.setPadding(40, 0, 40, 0);
+        pageInfo.setPadding(36, 14, 36, 14);
+        GradientDrawable pillBg = new GradientDrawable();
+        pillBg.setColor(Color.parseColor("#B3181B22"));
+        pillBg.setCornerRadius(40f);
+        pageInfo.setBackground(pillBg);
 
-        Button btnNext = new Button(this);
-        btnNext.setText("Suivant  ▶");
-        btnNext.setTextColor(Color.WHITE);
-        btnNext.setBackgroundColor(Color.TRANSPARENT);
-
-        bottomBar.addView(btnPrev);
-        bottomBar.addView(pageInfo);
-        bottomBar.addView(btnNext);
-        readerLayout.addView(bottomBar, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        FrameLayout.LayoutParams pageInfoParams = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        pageInfoParams.bottomMargin = 32;
+        readerLayout.addView(pageInfo, pageInfoParams);
 
         root.addView(libraryLayout);
         root.addView(readerLayout);
@@ -160,10 +162,9 @@ public class MainActivity extends AppCompatActivity {
             }
         } catch (Exception e) { e.printStackTrace(); }
 
-        listView.setAdapter(new ComicAdapter(pdfFiles));
+        adapter = new ComicAdapter(pdfFiles);
+        listView.setAdapter(adapter);
         listView.setOnItemClickListener((parent, view, position, id) -> openPdf(pdfFiles.get(position)));
-        btnPrev.setOnClickListener(v -> showPage(pageIndex - 1));
-        btnNext.setOnClickListener(v -> showPage(pageIndex + 1));
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
@@ -177,6 +178,26 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (readerLayout.getVisibility() == View.VISIBLE && pdfRenderer != null) {
+            imageView.post(() -> showPage(pageIndex));
+        }
+    }
+
+    private String[] parseComicTitle(String fileName) {
+        String base = fileName.replaceAll("(?i)\\.pdf$", "").replace("_", " ").trim();
+        Matcher m = Pattern.compile("(?i)(Tome\\s*\\d+)\\s*[-–:]?\\s*(.*)").matcher(base);
+        if (m.find()) {
+            String tomePart = m.group(1).trim();
+            tomePart = tomePart.substring(0, 1).toUpperCase() + tomePart.substring(1).toLowerCase();
+            String titlePart = m.group(2).trim();
+            return new String[]{"Garage Isidore • " + tomePart, titlePart};
+        }
+        return new String[]{"Garage Isidore", base};
+    }
+
     private class ComicAdapter extends BaseAdapter {
         private final List<String> files;
         ComicAdapter(List<String> files) { this.files = files; }
@@ -187,7 +208,7 @@ public class MainActivity extends AppCompatActivity {
         @Override
         public View getView(int position, View convertView, ViewGroup parent) {
             String fileName = files.get(position);
-            String cleanName = fileName.replace(".pdf", "").replace("_", " ");
+            String[] parsed = parseComicTitle(fileName);
 
             LinearLayout card = new LinearLayout(MainActivity.this);
             card.setOrientation(LinearLayout.HORIZONTAL);
@@ -210,47 +231,63 @@ public class MainActivity extends AppCompatActivity {
             info.setPadding(32, 0, 16, 0);
             info.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
 
-            TextView title = new TextView(MainActivity.this);
-            title.setText(cleanName);
-            title.setTextColor(Color.WHITE);
-            title.setTextSize(17);
-            title.setTypeface(null, Typeface.BOLD);
+            TextView line1 = new TextView(MainActivity.this);
+            line1.setText(parsed[0]);
+            line1.setTextColor(Color.WHITE);
+            line1.setTextSize(17);
+            line1.setTypeface(null, Typeface.BOLD);
+            info.addView(line1);
 
-            TextView badge = new TextView(MainActivity.this);
-            badge.setText("Toucher pour lire  →");
-            badge.setTextColor(Color.parseColor("#60A5FA"));
-            badge.setTextSize(13);
-            badge.setPadding(0, 12, 0, 0);
+            if (!parsed[1].isEmpty()) {
+                TextView line2 = new TextView(MainActivity.this);
+                line2.setText(parsed[1]);
+                line2.setTextColor(Color.parseColor("#93C5FD"));
+                line2.setTextSize(15);
+                line2.setPadding(0, 8, 0, 0);
+                info.addView(line2);
+            }
 
-            info.addView(title);
-            info.addView(badge);
-            card.addView(cover);
-            card.addView(info);
-            return card;
-        }
-    }
-
-    private void loadCoverThumbnail(String assetName, ImageView target) {
-        if (thumbnailCache.containsKey(assetName)) {
-            target.setImageBitmap(thumbnailCache.get(assetName));
-            return;
-        }
-        new Thread(() -> {
-            try {
-                File temp = new File(getCacheDir(), "thumb_" + assetName.hashCode() + ".pdf");
-                if (!temp.exists()) {
-                    try (InputStream is = getAssets().open(assetName);
-                         FileOutputStream fos = new FileOutputStream(temp)) {
-                        byte[] buf = new byte[8192];
-                        int r;
-                        while ((r = is.read(buf)) != -1) fos.write(buf, 0, r);
-                    }
-                }
-                ParcelFileDescriptor pfd = ParcelFileDescriptor.open(temp, ParcelFileDescriptor.MODE_READ_ONLY);
-                PdfRenderer renderer = new PdfRenderer(pfd);
-                PdfRenderer.Page page = renderer.openPage(0);
-                Bitmap bmp = Bitmap.createBitmap(180, 245, Bitmap.Config.ARGB_8888);
-                bmp.eraseColor(Color.WHITE);
+            int savedPage = prefs.getInt("page_" + fileName, 0);
+            int totalPages = prefs.getInt("total_" + fileName, 0);
+            if (savedPage > 0 && totalPages > 0) {
+TextView progress = new TextView(MainActivity.this);
+if (savedPage >= totalPages - 1) {
+progress.setText("✓ Terminé");
+progress.setTextColor(Color.parseColor("#34D399"));
+} else {
+progress.setText("En cours : page " + (savedPage + 1) + " / " + totalPages);
+progress.setTextColor(Color.parseColor("#9CA3AF"));
+}
+progress.setTextSize(12);
+progress.setPadding(0, 12, 0, 0);
+info.addView(progress);
+}
+card.addView(cover);
+card.addView(info);
+return card;
+}
+}
+private void loadCoverThumbnail(String assetName, ImageView target) {
+if (thumbnailCache.containsKey(assetName)) {
+target.setImageBitmap(thumbnailCache.get(assetName));
+return;
+}
+new Thread(() -> {
+try {
+File temp = new File(getCacheDir(), "thumb_" + assetName.hashCode() + ".pdf");
+if (!temp.exists()) {
+try (InputStream is = getAssets().open(assetName);
+FileOutputStream fos = new FileOutputStream(temp)) {
+byte[] buf = new byte[8192];
+int r;
+while ((r = is.read(buf)) != -1) fos.write(buf, 0, r);
+}
+}
+ParcelFileDescriptor pfd = ParcelFileDescriptor.open(temp, ParcelFileDescriptor.MODE_READ_ONLY);
+PdfRenderer renderer = new PdfRenderer(pfd);
+PdfRenderer.Page page = renderer.openPage(0);
+Bitmap bmp = Bitmap.createBitmap(180, 245, Bitmap.Config.ARGB_8888);
+bmp.eraseColor(Color.WHITE);
 page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
 page.close();
 renderer.close();
@@ -263,7 +300,9 @@ runOnUiThread(() -> target.setImageBitmap(bmp));
 private void openPdf(String assetName) {
 try {
 closePdf();
-bookTitleHeader.setText(assetName.replace(".pdf", "").replace("_", " "));
+currentAssetName = assetName;
+String[] parsed = parseComicTitle(assetName);
+bookTitleHeader.setText(parsed[1].isEmpty() ? parsed[0] : parsed[0] + " - " + parsed[1]);
 File tempFile = new File(getCacheDir(), "current_comic.pdf");
 try (InputStream is = getAssets().open(assetName);
 FileOutputStream fos = new FileOutputStream(tempFile)) {
@@ -273,9 +312,13 @@ while ((read = is.read(buffer)) != -1) fos.write(buffer, 0, read);
 }
 fileDescriptor = ParcelFileDescriptor.open(tempFile, ParcelFileDescriptor.MODE_READ_ONLY);
 pdfRenderer = new PdfRenderer(fileDescriptor);
+int total = pdfRenderer.getPageCount();
+prefs.edit().putInt("total_" + assetName, total).apply();
+int savedPage = prefs.getInt("page_" + assetName, 0);
+if (savedPage < 0 || savedPage >= total) savedPage = 0;
 libraryLayout.setVisibility(View.GONE);
 readerLayout.setVisibility(View.VISIBLE);
-showPage(0);
+showPage(savedPage);
 } catch (Exception e) { e.printStackTrace(); }
 }
 private void showPage(int index) {
@@ -283,15 +326,21 @@ if (pdfRenderer == null || index < 0 || index >= pdfRenderer.getPageCount()) ret
 if (currentPage != null) currentPage.close();
 pageIndex = index;
 currentPage = pdfRenderer.openPage(pageIndex);
-// Rendu HD (x2) pour garder une image nette lors du zoom
-int width = getResources().getDisplayMetrics().widthPixels * 2;
+int screenW = getResources().getDisplayMetrics().widthPixels;
+int screenH = getResources().getDisplayMetrics().heightPixels;
+int baseSize = Math.max(screenW, screenH);
+int width = Math.min(baseSize * 2, 2600);
 int height = (int) ((float) width / currentPage.getWidth() * currentPage.getHeight());
 Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
 bitmap.eraseColor(Color.WHITE);
 currentPage.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
 imageView.setImageBitmap(bitmap);
 imageView.resetZoom();
-pageInfo.setText((pageIndex + 1) + " / " + pdfRenderer.getPageCount());
+int total = pdfRenderer.getPageCount();
+pageInfo.setText((pageIndex + 1) + " / " + total);
+if (!currentAssetName.isEmpty()) {
+prefs.edit().putInt("page_" + currentAssetName, pageIndex).putInt("total_" + currentAssetName, total).apply();
+}
 }
 private void closePdf() {
 try {
@@ -301,15 +350,23 @@ if (fileDescriptor != null) { fileDescriptor.close(); fileDescriptor = null; }
 } catch (Exception e) { e.printStackTrace(); }
 readerLayout.setVisibility(View.GONE);
 libraryLayout.setVisibility(View.VISIBLE);
+if (adapter != null) adapter.notifyDataSetChanged();
 }
-// Vue personnalisée gérant le Pinch-to-Zoom, le déplacement et le Double-Tap
 public static class ZoomImageView extends androidx.appcompat.widget.AppCompatImageView {
+public interface OnSwipeListener {
+void onSwipeLeft();
+void onSwipeRight();
+}
 private final Matrix matrix = new Matrix();
 private float currentScale = 1f;
 private final ScaleGestureDetector scaleDetector;
 private final GestureDetector gestureDetector;
 private final PointF lastTouch = new PointF();
 private boolean isDragging = false;
+private OnSwipeListener swipeListener;
+public void setOnSwipeListener(OnSwipeListener listener) {
+this.swipeListener = listener;
+}
 public ZoomImageView(Context context) {
 super(context);
 setScaleType(ScaleType.MATRIX);
@@ -331,6 +388,19 @@ gestureDetector = new GestureDetector(context, new GestureDetector.SimpleOnGestu
 public boolean onDoubleTap(MotionEvent e) {
 resetZoom();
 return true;
+}
+@Override
+public boolean onFling(MotionEvent e1, MotionEvent e2, float velocityX, float velocityY) {
+if (currentScale <= 1.05f && swipeListener != null && e1 != null && e2 != null) {
+float diffX = e2.getX() - e1.getX();
+float diffY = e2.getY() - e1.getY();
+if (Math.abs(diffX) > Math.abs(diffY) && Math.abs(diffX) > 100 && Math.abs(velocityX) > 100) {
+if (diffX < 0) swipeListener.onSwipeLeft();
+else swipeListener.onSwipeRight();
+return true;
+}
+}
+return false;
 }
 });
 }
