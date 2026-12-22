@@ -14,10 +14,7 @@ jobs:
           mkdir -p app/src/main/assets
           cp *.pdf app/src/main/assets/
       - name: Build APK
-        run: |
-          gradle wrapper --gradle-version 8.5
-          chmod +x gradlew
-          ./gradlew assembleDebug
+        run: gradle assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: Cadeau-BD-APK
