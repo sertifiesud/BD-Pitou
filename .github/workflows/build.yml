@@ -13,6 +13,8 @@ jobs:
         run: |
           mkdir -p app/src/main/assets
           cp *.pdf app/src/main/assets/
+          mkdir -p app/src/main/res/drawable
+          cp icon.png app/src/main/res/drawable/icon.png
       - name: Build APK
         run: gradle assembleDebug
       - uses: actions/upload-artifact@v4
